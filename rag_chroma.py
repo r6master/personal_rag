@@ -1,16 +1,20 @@
 import os
+import sys
+from config import model_name, google_api_key, chromastore_name
 from langchain.vectorstores import Chroma
 from langchain.embeddings import HuggingFaceEmbeddings
 from langchain_google_genai import ChatGoogleGenerativeAI
-from config import model_name, google_api_key, chromastore_name
 from langchain.retrievers.multi_query import MultiQueryRetriever
 from langchain.prompts import PromptTemplate
 from langchain.schema.prompt_template import format_document
 from langchain.schema import StrOutputParser
 
+if len(sys.argv) > 1:
+    query = sys.argv[1]
+else:
+    query = "how do i fix Condenser Fan blockage?"
 
 os.environ["GOOGLE_API_KEY"] = google_api_key
-
 
 model_kwargs = {'device': 'cpu'}
 encode_kwargs = {'normalize_embeddings': True}
@@ -20,7 +24,6 @@ hf = HuggingFaceEmbeddings(
     encode_kwargs=encode_kwargs
 )
 
-query = "how do i fix Condenser Fan blockage?"
 doc_search = Chroma(persist_directory=chromastore_name, embedding_function=hf)
 
 gemini = ChatGoogleGenerativeAI(model="gemini-pro", temperature = 0.1, convert_system_message_to_human=True)
@@ -43,8 +46,6 @@ And you should also provide metadata for the context.
 
 doc_prompt = PromptTemplate.from_template("{page_content}")
 llm_prompt = PromptTemplate.from_template(template)
-
-gemini = ChatGoogleGenerativeAI(model="gemini-pro", temperature = 0.1, convert_system_message_to_human=True)
 
 # The chain implements the following pipeline:
 # 1. Extract data from documents and save to variable `text`.
