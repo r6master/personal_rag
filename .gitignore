@@ -1,0 +1,4 @@
+/__pycache__
+/vectorstore.faiss
+/chroma_db
+.pdf
