@@ -5,9 +5,7 @@ from langchain.text_splitter import RecursiveCharacterTextSplitter
 from io import BytesIO
 from langchain.embeddings import HuggingFaceEmbeddings
 import tiktoken
-from langchain.embeddings.sentence_transformer import SentenceTransformerEmbeddings
 from langchain.vectorstores import Chroma
-from langchain.storage import LocalFileStore
 from config import model_name, gcp_credentials, bucket_name, chromastore_name, bucket_path
 
 #tokenizer definition

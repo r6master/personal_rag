@@ -1,9 +1,9 @@
 from flask import Flask, request, jsonify
 import os
+from langchain.chat_models import ChatOpenAI
 from langchain.vectorstores import Chroma
 from langchain.embeddings import HuggingFaceEmbeddings
-from langchain_google_genai import ChatGoogleGenerativeAI
-from config import model_name, google_api_key, chromastore_name
+from config import model_name, chromastore_name, openai_api_key
 from langchain.retrievers.multi_query import MultiQueryRetriever
 from langchain.prompts import PromptTemplate
 from langchain.schema.prompt_template import format_document
@@ -11,7 +11,7 @@ from langchain.schema import StrOutputParser
 
 app = Flask(__name__)
 
-os.environ["GOOGLE_API_KEY"] = google_api_key
+os.environ["OPENAI_API_KEY"] = openai_api_key
 
 model_kwargs = {'device': 'cpu'}
 encode_kwargs = {'normalize_embeddings': True}
@@ -22,20 +22,22 @@ hf = HuggingFaceEmbeddings(
 )
 
 doc_search = Chroma(persist_directory=chromastore_name, embedding_function=hf)
-gemini = ChatGoogleGenerativeAI(model="gemini-pro", temperature=0.1, convert_system_message_to_human=True)
+llm = ChatOpenAI(model_name="gpt-3.5-turbo", 
+                    temperature=0.1)
 
 print('Server is ready')
 
 @app.route('/rag', methods=['GET'])
 def handle_query():
     query = request.args.get('query')
+    print("Query received: " + query)
     if not query:
         return jsonify({'error': 'Query parameter is missing'}), 400
 
     retriever_from_llm = MultiQueryRetriever.from_llm(
         retriever=doc_search.as_retriever(), 
         include_original=True,
-        llm=gemini
+        llm=llm
     )
 
     unique_docs = retriever_from_llm.get_relevant_documents(query=query)
@@ -59,7 +61,7 @@ def handle_query():
             "metadata": lambda docs: docs[0].metadata
         }
         | llm_prompt         # Prompt for Gemini
-        | gemini                # Gemini function
+        | llm                # Gemini function
         | StrOutputParser()  # output parser
     )
 
