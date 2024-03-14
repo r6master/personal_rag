@@ -46,11 +46,12 @@ retriever_from_llm = MultiQueryRetriever.from_llm(
 unique_docs = retriever_from_llm.get_relevant_documents(query=query)
 
 template="""
-Summarize the following information and provide step-by-step instructions if possible:
-"{context}"
-
-And you should also provide metadata for the context.
-"{metadata}"
+Provide answer as JSON format:
+{{
+    summary: "Summarize the following information: {context}",
+    steps: "provide step-by-step instructions as an array if possible: {context}",
+    metadata: {metadata}
+}}
 """
 
 doc_prompt = PromptTemplate.from_template("{page_content}")
