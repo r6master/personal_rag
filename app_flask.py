@@ -1,4 +1,5 @@
 from flask import Flask, request, jsonify
+from flask_cors import CORS
 import os
 from langchain.chat_models import ChatOpenAI
 from langchain.vectorstores import Chroma
@@ -10,6 +11,7 @@ from langchain.schema.prompt_template import format_document
 from langchain.schema import StrOutputParser
 
 app = Flask(__name__)
+CORS(app)
 
 os.environ["OPENAI_API_KEY"] = openai_api_key
 
@@ -35,38 +37,44 @@ def handle_query():
         return jsonify({'error': 'Query parameter is missing'}), 400
 
     retriever_from_llm = MultiQueryRetriever.from_llm(
-        retriever=doc_search.as_retriever(), 
+        retriever=doc_search.as_retriever(search_type="similarity_score_threshold", search_kwargs={'score_threshold': 0.3}),
         include_original=True,
         llm=llm
     )
 
     unique_docs = retriever_from_llm.get_relevant_documents(query=query)
 
-    template = """
-    Summarize the following information and provide step-by-step instructions if possible:
-    "{context}"
+    if len(unique_docs) == 0:
+        result = "No similar documents found."
+        print(result)
+        return jsonify(result), 200
+    else:
+        template="""
+        Provide answer as JSON format:
+        {{
+            summary: "Summarize the following information: {context}",
+            steps: "provide step-by-step instructions as an array if possible: {context}",
+            metadata: {metadata}
+        }}
+        """
 
-    And you should also provide metadata for the context.
-    "{metadata}"
-    """
+        doc_prompt = PromptTemplate.from_template("{page_content}")
+        llm_prompt = PromptTemplate.from_template(template)
 
-    doc_prompt = PromptTemplate.from_template("{page_content}")
-    llm_prompt = PromptTemplate.from_template(template)
+        stuff_chain = (
+            {
+                "context": lambda docs: "\n\n".join(
+                    format_document(doc, doc_prompt) for doc in docs
+                ),
+                "metadata": lambda docs: docs[0].metadata
+            }
+            | llm_prompt
+            | llm
+            | StrOutputParser()
+        )
 
-    stuff_chain = (
-        {
-            "context": lambda docs: "\n\n".join(
-                format_document(doc, doc_prompt) for doc in docs
-            ),
-            "metadata": lambda docs: docs[0].metadata
-        }
-        | llm_prompt         # Prompt for Gemini
-        | llm                # Gemini function
-        | StrOutputParser()  # output parser
-    )
-
-    result = stuff_chain.invoke(unique_docs)
-    return jsonify({'result': result})
+        result = stuff_chain.invoke(unique_docs)
+        return jsonify(result), 200
 
 # 파이썬 명령어로 실행할 수 있음
 if __name__ == '__main__':

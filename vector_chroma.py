@@ -6,19 +6,19 @@ from io import BytesIO
 from langchain.embeddings import HuggingFaceEmbeddings
 import tiktoken
 from langchain.vectorstores import Chroma
-from config import model_name, gcp_credentials, bucket_name, chromastore_name, bucket_path
+from config import model_name, gcp_credentials_dev, bucket_name_dev, chromastore_name, bucket_path
 
 #tokenizer definition
 tokenizer = tiktoken.get_encoding("cl100k_base")
 
 # 환경 변수를 통해 인증 정보 설정
-os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = gcp_credentials
+os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = gcp_credentials_dev
 
 # Google Cloud Storage 클라이언트 생성
 client = storage.Client()
 
 # 버킷 참조 생성
-bucket = client.get_bucket(bucket_name)
+bucket = client.get_bucket(bucket_name_dev)
 
 # 특정 경로 안의 모든 객체 나열
 blobs = bucket.list_blobs(prefix=bucket_path)
