@@ -51,11 +51,8 @@ if len(unique_docs) == 0:
 else:
     template="""
     Provide answer as JSON format:
-    {{
-        summary: "Summarize the following information: {context}",
-        steps: "provide step-by-step instructions as an array if possible: {context}",
-        metadata: {metadata}
-    }}
+    "answer": "Summarize the following information, provide step-by-step instructions as an array if possible. and new line symbol is [[n]] e.g)summary test[[n]] step 1. text[[n]] step 2. text[[n]]: {context}",
+    "metadata": "Provide metadata as an array: [{metadata}]"
     """
 
     doc_prompt = PromptTemplate.from_template("{page_content}")

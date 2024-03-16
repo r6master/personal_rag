@@ -25,7 +25,7 @@ hf = HuggingFaceEmbeddings(
 
 doc_search = Chroma(persist_directory=chromastore_name, embedding_function=hf)
 llm = ChatOpenAI(model_name="gpt-3.5-turbo", 
-                    temperature=0.1)
+                    temperature=0)
 
 print('Server is ready')
 
@@ -46,16 +46,13 @@ def handle_query():
 
     if len(unique_docs) == 0:
         result = "No similar documents found."
-        print(result)
-        return jsonify(result), 200
+        print("--------------No similar documents found--------------")
+        return jsonify({"answer": result}), 200
     else:
         template="""
         Provide answer as JSON format:
-        {{
-            summary: "Summarize the following information: {context}",
-            steps: "provide step-by-step instructions as an array if possible: {context}",
-            metadata: {metadata}
-        }}
+        "answer": "Summarize the following information, provide step-by-step instructions as an array if possible. and new line symbol is [[n]] e.g)summary test[[n]] step 1. text[[n]] step 2. text[[n]]: {context}",
+        "metadata": "Provide metadata: {metadata}"
         """
 
         doc_prompt = PromptTemplate.from_template("{page_content}")
@@ -74,6 +71,7 @@ def handle_query():
         )
 
         result = stuff_chain.invoke(unique_docs)
+        print("--------------" + result + "--------------")
         return jsonify(result), 200
 
 # 파이썬 명령어로 실행할 수 있음
