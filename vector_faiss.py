@@ -5,7 +5,7 @@ from langchain.text_splitter import RecursiveCharacterTextSplitter
 from io import BytesIO
 from langchain.embeddings import HuggingFaceEmbeddings
 from langchain.vectorstores import FAISS
-from config import model_name, gcp_credentials, bucket_name_dev, vectorstore_name, bucket_path
+from config import model_name, gcp_credentials, bucket_name, vectorstore_name, bucket_path
 
 # 환경 변수를 통해 인증 정보 설정
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = gcp_credentials
@@ -14,7 +14,7 @@ os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = gcp_credentials
 client = storage.Client()
 
 # 버킷 참조 생성
-bucket = client.get_bucket(bucket_name_dev)
+bucket = client.get_bucket(bucket_name)
 
 # 특정 경로 안의 모든 객체 나열
 blobs = bucket.list_blobs(prefix=bucket_path)
