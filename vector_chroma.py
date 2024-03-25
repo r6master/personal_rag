@@ -6,7 +6,7 @@ from io import BytesIO
 from langchain.embeddings import HuggingFaceEmbeddings
 import tiktoken
 from langchain.vectorstores import Chroma
-from config import model_name, gcp_credentials, bucket_name, chromastore_name, bucket_path
+from config import model_name, gcp_credentials, bucket_name, chromastore_name, bucket_path, collection_name
 
 #tokenizer definition
 tokenizer = tiktoken.get_encoding("cl100k_base")
@@ -50,7 +50,7 @@ def vectorize_pdf(blob, filename):
         meta_list.append({"source": filename, "page": page_number})
 
     # 텍스트 분할 및 메타데이터 유지
-    text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50, length_function = tiktoken_len)
+    text_splitter = RecursiveCharacterTextSplitter(chunk_size=300, chunk_overlap=20, length_function = tiktoken_len)
 
     split_docs = []
     for text, meta in zip(text_list, meta_list):
@@ -83,4 +83,4 @@ hf = HuggingFaceEmbeddings(
 )
 
 # 모든 문서를 Chroma Document 객체로 변환
-db = Chroma.from_documents(all_docs, hf, persist_directory=chromastore_name)
+db = Chroma.from_documents(all_docs, hf, persist_directory=chromastore_name, collection_name=collection_name)

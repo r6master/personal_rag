@@ -1,6 +1,7 @@
 import os
 import tiktoken
 import fitz  # PyMuPDF
+from config import model_name, chromastore_name, openai_api_key, gcp_credentials, bucket_name, collection_name
 from io import BytesIO
 from flask import Flask, request, jsonify
 from flask_cors import CORS
@@ -8,12 +9,12 @@ from google.cloud import storage
 from langchain.chat_models import ChatOpenAI
 from langchain.vectorstores import Chroma
 from langchain.embeddings import HuggingFaceEmbeddings
-from config import model_name, chromastore_name, openai_api_key, gcp_credentials, bucket_name
 from langchain.retrievers.multi_query import MultiQueryRetriever
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain.prompts import PromptTemplate
-from langchain.schema.prompt_template import format_document
-from langchain.schema import StrOutputParser
+from langchain.chains import LLMChain
+from langchain.chains import TransformChain
+from langchain.chains import SequentialChain
 
 app = Flask(__name__)
 CORS(app)
@@ -37,67 +38,87 @@ print('Server is ready')
 @app.route('/rag', methods=['GET'])
 def handle_query():
     query = request.args.get('query')
-    print("Query received: " + query)
+    company_id = request.args.get('company_id', collection_name)
+
+    print("Query received: " + query + company_id)
     if not query:
         return jsonify({'error': 'Query parameter is missing'}), 400
 
-    retriever_from_llm = MultiQueryRetriever.from_llm(
-        retriever=doc_search.as_retriever(search_kwargs={'k': 1}),
+    model_kwargs = {'device': 'cpu'}
+    encode_kwargs = {'normalize_embeddings': True}
+    hf = HuggingFaceEmbeddings(
+        model_name=model_name,
+        model_kwargs=model_kwargs,
+        encode_kwargs=encode_kwargs
+    )
+
+    doc_search = Chroma(persist_directory=chromastore_name, embedding_function=hf, collection_name=company_id)
+
+    llm = ChatOpenAI(model_name="gpt-3.5-turbo", 
+                    temperature=0)
+
+    retriever = MultiQueryRetriever.from_llm(
+        retriever=doc_search.as_retriever(search_kwargs={'k': 3}),
         include_original=True,
         llm=llm
     )
 
-    unique_docs = retriever_from_llm.get_relevant_documents(query=query)
+    llm_prompt = PromptTemplate(
+        input_variables=["query", "contexts"],
+        template="""
+            You are an engineering expert. If there exists an answer in the contexts to a question, you should provide a summarized response. 
+            There are 3 types of questions: specification inquiries, problem-solving questions and simple inquiry.
+            If the question is specification inquiries then provide a direct answer using contexts, in this case the specific number and units are the most important usally.
+            If the question is asking for a problem-solving method and the answer can be expressed in a step-by-step manner using contexts.
+            If the question is simple inquiry then just provide summrized answer.
+            If the question cannot be answered using the information provided say "I can't find proper document to answer"
 
-    if len(unique_docs) == 0:
-        result = "No similar documents found."
-        print("--------------No similar documents found--------------")
-        return jsonify("{\"answer\":\"" + result +"\"}"), 200
-    else:
-        template = """
-            You are an expert for equipment, I want you to provide answer for the quesetion.
-            Provive summary of the context and step by step instructions if possible. each summary and steps must include new line char (\n) {context},
-            
-            Example:
-            "To align the laser, you will need to follow these steps based on the provided information:\n
-                1. Adjust Laser Rotational Position\n
-                2. If the lasers are not focused on the photodiodes, you will need to align them.\n
-            "
+            Contexts: {contexts}
+
+            Question: {query}
         """
+    )
 
-        # Adjusting the context and metadata formatting
-        context = "\n\n".join([doc.page_content for doc in unique_docs])
-        metadata = ", ".join([f"[[{i+1}]](source={doc.metadata['source']}&page={doc.metadata['page']})" for i, doc in enumerate(unique_docs)])
+    qa_chain = LLMChain(llm=llm, prompt=llm_prompt)
 
-        llm_prompt = PromptTemplate.from_template(template)
+    def retrieval_transform(inputs: dict) -> dict:
+        docs = retriever.get_relevant_documents(query=inputs["question"])
+        metadata = ", ".join([f"[[{i+1}]](source={doc.metadata['source']}&page={doc.metadata['page']})" for i, doc in enumerate(docs)])
+        docs = [d.page_content for d in docs]
+        docs_dict = {
+            "query": inputs["question"],
+            "contexts": "\n---\n".join(docs),
+            "metadata": metadata  # Include metadata in the output
+        }
+        return docs_dict
 
-        stuff_chain = (
-            {
-                "context": lambda docs: context,
-                "metadata": lambda docs: metadata
-            }
-            | llm_prompt
-            | llm
-            | StrOutputParser()
-        )
+    retrieval_chain = TransformChain(
+        input_variables=["question"],
+        output_variables=["query", "contexts", "metadata"],
+        transform=retrieval_transform
+    )
 
-        llm_prompt = llm_prompt.format(context=context, metadata=metadata)
+    rag_chain = SequentialChain(
+        chains=[retrieval_chain, qa_chain],
+        input_variables=["question"],  # we need to name differently to output "query"
+        output_variables=["query", "contexts", "text", "metadata"]
+    )
 
-        result = stuff_chain.invoke(unique_docs)
+    result = rag_chain({"question": query})
 
-        source2 = []
-        for doc in unique_docs:
-            source2.append(doc.metadata)
-        print("--------------" + result + "--------------")
-        return jsonify({"answer" : result, "source": source2}), 200
+    print("--------------\n" + result["text"] + "--------------\n")
+    return jsonify({"answer" : result["text"], "source": result["metadata"]}), 200
 
 @app.route('/rag', methods=['PUT'])
 def add_document():
     path = request.args.get('path')
+    #if request.args.get('company_id') is None then use default collection_name
+    company_id = request.args.get('company_id', collection_name)
+
     if not path:
         return jsonify({'error': 'Path parameter is missing'}), 400
     
-    print("document add requested: " + path)
+    print("document add requested: " + path + company_id)
     
     bucket_paths = [path]
 
@@ -169,7 +190,7 @@ def add_document():
     )
 
     # 기존 ChromaDB 인스턴스 로드
-    db = Chroma(persist_directory=chromastore_name, embedding_function=hf)
+    db = Chroma(persist_directory=chromastore_name, embedding_function=hf, collection_name=company_id)
 
     # 주어진 경로에 있는 모든 PDF 파일에 대해 벡터화 수행 및 기존 컬렉션에 추가
     def process_bucket_paths(bucket_paths):
