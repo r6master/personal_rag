@@ -61,7 +61,10 @@ qa_chain = LLMChain(llm=llm, prompt=llm_prompt)
 
 def retrieval_transform(inputs: dict) -> dict:
     docs = retriever.get_relevant_documents(query=inputs["question"])
-    metadata = ", ".join([f"[[{i+1}]](source={doc.metadata['source']}&page={doc.metadata['page']})" for i, doc in enumerate(docs)])
+    metadata = []
+    for doc in docs:
+            metadata.append(doc.metadata)
+    # metadata = ", ".join([f"[[{i+1}]](source={doc.metadata['source']}&page={doc.metadata['page']})" for i, doc in enumerate(docs)])
     docs = [d.page_content for d in docs]
     docs_dict = {
         "query": inputs["question"],

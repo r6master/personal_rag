@@ -70,7 +70,7 @@ def handle_query():
             There are 3 types of questions: specification inquiries, problem-solving questions and simple inquiry.
             If the question is specification inquiries then provide a direct answer using contexts, in this case the specific number and units are the most important usally.
             If the question is asking for a problem-solving method and the answer can be expressed in a step-by-step manner using contexts.
-            If the question is simple inquiry then just provide summrized answer.
+            If the question is simple inquiry then just provide answer based on contexts.
             If the question cannot be answered using the information provided say "I can't find proper document to answer"
 
             Contexts: {contexts}
@@ -83,7 +83,9 @@ def handle_query():
 
     def retrieval_transform(inputs: dict) -> dict:
         docs = retriever.get_relevant_documents(query=inputs["question"])
-        metadata = ", ".join([f"[[{i+1}]](source={doc.metadata['source']}&page={doc.metadata['page']})" for i, doc in enumerate(docs)])
+        metadata = []
+        for doc in docs:
+            metadata.append(doc.metadata)
         docs = [d.page_content for d in docs]
         docs_dict = {
             "query": inputs["question"],
@@ -107,7 +109,10 @@ def handle_query():
     result = rag_chain({"question": query})
 
     print("--------------\n" + result["text"] + "--------------\n")
-    return jsonify({"answer" : result["text"], "source": result["metadata"]}), 200
+    if result["text"] == "I can't find proper document to answer" or len(result["metadata"]) == 0:
+        return jsonify({"answer" : "I can't find proper document to answer", "source": []}), 200
+    else:
+        return jsonify({"answer" : result["text"], "source": result["metadata"]}), 200
 
 @app.route('/rag', methods=['PUT'])
 def add_document():
@@ -206,7 +211,6 @@ def add_document():
     process_bucket_paths(bucket_paths)
 
     return jsonify({'message': 'Document added successfully'}), 200
-
 
 # 파이썬 명령어로 실행할 수 있음
 if __name__ == '__main__':
