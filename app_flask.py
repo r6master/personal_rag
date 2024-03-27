@@ -1,6 +1,7 @@
 import os
 import tiktoken
 import fitz  # PyMuPDF
+import re
 from config import model_name, chromastore_name, openai_api_key, gcp_credentials, bucket_name, collection_name
 from io import BytesIO
 from flask import Flask, request, jsonify
@@ -58,52 +59,56 @@ def handle_query():
                     temperature=0)
 
     retriever = MultiQueryRetriever.from_llm(
-        retriever=doc_search.as_retriever(search_kwargs={'k': 3}),
-        include_original=True,
-        llm=llm
-    )
-
-    llm_prompt = PromptTemplate(
-        input_variables=["query", "contexts"],
-        template="""
-            You are an engineering expert. If there exists an answer in the contexts to a question, you should provide a summarized response. 
-            There are 3 types of questions: specification inquiries, problem-solving questions and simple inquiry.
-            If the question is specification inquiries then provide a direct answer using contexts, in this case the specific number and units are the most important usally.
-            If the question is asking for a problem-solving method and the answer can be expressed in a step-by-step manner using contexts.
-            If the question is simple inquiry then just provide answer based on contexts.
-            If the question cannot be answered using the information provided say "I can't find proper document to answer"
-
-            Contexts: {contexts}
-
-            Question: {query}
-        """
-    )
-
-    qa_chain = LLMChain(llm=llm, prompt=llm_prompt)
+    retriever=doc_search.as_retriever(search_kwargs={'k': 3}),
+    include_original=True,
+    llm=llm
+)
 
     def retrieval_transform(inputs: dict) -> dict:
         docs = retriever.get_relevant_documents(query=inputs["question"])
         metadata = []
+        context=[]
         for doc in docs:
             metadata.append(doc.metadata)
-        docs = [d.page_content for d in docs]
+            context.append(doc.page_content)
+        
+        stringContext = "\n---\n".join(context)
         docs_dict = {
             "query": inputs["question"],
-            "contexts": "\n---\n".join(docs),
+            "contexts": re.sub(r'\s+', ' ', stringContext).strip(),
             "metadata": metadata  # Include metadata in the output
         }
         return docs_dict
 
     retrieval_chain = TransformChain(
         input_variables=["question"],
-        output_variables=["query", "contexts", "metadata"],
+        output_variables=["contexts", "metadata"],
         transform=retrieval_transform
     )
+
+    llm_prompt = PromptTemplate(
+        input_variables=["query", "contexts"],
+        template="""
+            You are an engineering expert. If there exists an answer in the contexts to a question, you should provide a summarized response. 
+            There are 4 types of questions: specification inquiries, problem-solving questions and simple inquiry.
+            type 1) If the question asks about a specific number or detailed specifications, please use the numbers from the context to answer it.
+            type 2) If the question is asking for a problem-solving method and the answer can be expressed in a step-by-step manner using contexts.
+            type 3) If the question does not fit into the above two categories, please provide a summarized answer or make answer with bullet point.
+            If the question cannot be answered based on 4 types above then provided say "I can't find proper document to answer"
+            If you can write an answer, please delete any metadata that is not relevant to the context used in the response.
+
+            Contexts: {contexts}
+            Question: {question}
+            metadata: {metadata}
+        """
+    )
+
+    qa_chain = LLMChain(llm=llm, prompt=llm_prompt)
 
     rag_chain = SequentialChain(
         chains=[retrieval_chain, qa_chain],
         input_variables=["question"],  # we need to name differently to output "query"
-        output_variables=["query", "contexts", "text", "metadata"]
+        output_variables=["contexts", "text", "metadata"]
     )
 
     result = rag_chain({"question": query})
@@ -112,7 +117,15 @@ def handle_query():
     if result["text"] == "I can't find proper document to answer" or len(result["metadata"]) == 0:
         return jsonify({"answer" : "I can't find proper document to answer", "source": []}), 200
     else:
-        return jsonify({"answer" : result["text"], "source": result["metadata"]}), 200
+        # 중복 제거
+        unique_source = []
+        seen = set()
+        for item in result["metadata"]:
+            key = (item['page'], item['source'])
+            if key not in seen:
+                unique_source.append(item)
+                seen.add(key)
+        return jsonify({"answer" : result["text"], "source": unique_source}), 200
 
 @app.route('/rag', methods=['PUT'])
 def add_document():
@@ -167,7 +180,7 @@ def add_document():
             meta_list.append({"source": filename, "page": page_number})
 
         # 텍스트 분할 및 메타데이터 유지
-        text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50, length_function=tiktoken_len, is_separator_regex=False)
+        text_splitter = RecursiveCharacterTextSplitter(chunk_size=200, chunk_overlap=20, length_function=tiktoken_len, is_separator_regex=False)
 
         split_docs = []
         for text, meta in zip(text_list, meta_list):
@@ -211,6 +224,41 @@ def add_document():
     process_bucket_paths(bucket_paths)
 
     return jsonify({'message': 'Document added successfully'}), 200
+
+@app.route('/rag', methods=['DELETE'])
+def delete_document():
+    data = request.json
+    content_id = data['content_id']
+    #if request.args.get('company_id') is None then use default collection_name
+    if(data['company_id']):
+        company_id = data['company_id']
+    else:
+        company_id = collection_name
+
+    print(content_id + "delete requested")
+    
+    # HuggingFaceEmbeddings 구성
+    hf = HuggingFaceEmbeddings(
+        model_name=model_name,
+        model_kwargs={'device': 'cpu'},
+        encode_kwargs={'normalize_embeddings': True}
+    )
+
+    doc_search = Chroma(persist_directory=chromastore_name, embedding_function=hf, collection_name=company_id)
+    collection = doc_search.get()
+
+    for index in range(len(collection['ids'])):
+        id = collection['ids'][index]
+        metadata = collection['metadatas'][index]
+
+        if metadata['source'].endswith(content_id + '.pdf'):
+            doc_search.delete(id)
+            break
+
+    # delete all docs in chroma db
+    print(content_id + " deleted")
+
+    return jsonify({'message': 'Document deleted successfully'}), 200
 
 # 파이썬 명령어로 실행할 수 있음
 if __name__ == '__main__':

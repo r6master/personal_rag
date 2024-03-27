@@ -35,12 +35,12 @@ sudo python vector_chroma.py
 sudo chmod +x start_flask.sh
 ```
 
-### 임시실행
+### 로컬 서버실행
 ```
-sudo FLASK_APP=app_flask.py flask run --port=5001
- ```
+FLASK_APP=app_flask.py flask run --port=5001
+```
 
-### 서버실행 (pm2)
+### GCP 서버실행 (pm2)
 ```
 pm2 start start_flask.sh --name flask_app
 ```
