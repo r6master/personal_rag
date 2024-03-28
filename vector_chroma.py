@@ -8,11 +8,12 @@ import tiktoken
 from langchain.vectorstores import Chroma
 from config import model_name, gcp_credentials, bucket_name, chromastore_name, bucket_path, collection_name
 
-#tokenizer definition
-tokenizer = tiktoken.get_encoding("cl100k_base")
-
 # 환경 변수를 통해 인증 정보 설정
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = gcp_credentials
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
+#tokenizer definition
+tokenizer = tiktoken.get_encoding("cl100k_base")
 
 # Google Cloud Storage 클라이언트 생성
 client = storage.Client()
